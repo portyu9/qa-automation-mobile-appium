@@ -225,7 +225,60 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
     }
   }
   if (changes.length === 0) {
-    reasons.push('no direct dependency version change could be proven from package.json');
+    // Permit only signed, identity-only security fixes to existing indirect
+    // lock records. Never infer authorization from the PR title or CI state.
+    const securityMetadata = metadata.filter((item) =>
+      String(item.updateType || '').startsWith('security-update:'),
+    );
+    const oldGraph = baseLock?.packages || {};
+    const newGraph = headLock?.packages || {};
+    const changedPaths = [...new Set([...Object.keys(oldGraph), ...Object.keys(newGraph)])]
+      .filter((key) => !jsonEqual(oldGraph[key], newGraph[key]));
+    const oldEnvelope = structuredClone(baseLock);
+    const newEnvelope = structuredClone(headLock);
+    delete oldEnvelope.packages;
+    delete newEnvelope.packages;
+    if (!jsonEqual(basePackage, headPackage) || !jsonEqual(oldEnvelope, newEnvelope)) {
+      reasons.push('lockfile-only update changes manifest or lockfile metadata');
+    }
+    if (securityMetadata.length === 0 || securityMetadata.length !== metadata.length) {
+      reasons.push('lockfile-only update requires exclusively signed security-update metadata');
+    }
+    if (changedPaths.length === 0) reasons.push('lockfile-only update has no package changes');
+    for (const packagePath of changedPaths) {
+      const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/u.exec(packagePath);
+      const name = match?.[1];
+      const signedEntry = securityMetadata.find((item) => item.name === name);
+      const previous = oldGraph[packagePath];
+      const next = newGraph[packagePath];
+      if (!name || !signedEntry || !previous || !next) {
+        reasons.push('unsigned, added or removed lock entry: ' + packagePath);
+        continue;
+      }
+      const assessment = compareSemver(previous.version, next.version);
+      if (!['patch', 'minor'].includes(assessment.risk) || signedEntry.version !== next.version) {
+        reasons.push('lockfile-only security version is unproven: ' + name);
+      }
+      if (
+        !/^https:\/\/registry\.npmjs\.org\//u.test(String(next.resolved || '')) ||
+        !/^sha512-[A-Za-z0-9+/]{86}==$/u.test(String(next.integrity || ''))
+      ) {
+        reasons.push('untrusted registry or integrity for security package: ' + name);
+      }
+      const beforeFields = { ...previous };
+      const afterFields = { ...next };
+      for (const field of ['version', 'resolved', 'integrity']) {
+        delete beforeFields[field];
+        delete afterFields[field];
+      }
+      if (!jsonEqual(beforeFields, afterFields)) {
+        reasons.push('security update mutates non-identity fields: ' + name);
+      }
+      changes.push({
+        ecosystem: 'npm', name, from: previous.version, to: next.version,
+        risk: assessment.risk, transitive: true,
+      });
+    }
   }
 
   const signed = new Map(metadata.map((item) => [item.name, item]));
@@ -236,6 +289,16 @@ export function validateNpmSemanticChange(basePackage, headPackage, baseLock, he
     const item = signed.get(change.name);
     if (!item) {
       reasons.push(`${change.name} changed but is absent from signed Dependabot metadata`);
+      continue;
+    }
+    if (change.transitive) {
+      if (
+        item.dependencyType !== 'indirect' ||
+        item.updateType !== `security-update:semver-${change.risk}` ||
+        item.version !== change.to
+      ) {
+        reasons.push(change.name + ' is not a signed exact indirect security patch');
+      }
       continue;
     }
     const expectedRisk = change.risk === 'major-risk' ? 'minor' : change.risk;
