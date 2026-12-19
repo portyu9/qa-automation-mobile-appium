@@ -36,6 +36,9 @@
     "deepmerge-ts": "8.0.2",
     "proxy-addr": "2.0.8",
     "shell-quote": "1.11.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "css-what": "8.1.0",
+    "glob": "14.0.8",
+    "minimatch": "11.0.18"
   }
 }
