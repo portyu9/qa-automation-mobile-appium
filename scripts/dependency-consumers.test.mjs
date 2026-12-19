@@ -113,8 +113,8 @@ test('WebdriverIO config glob handles absolute exclusions beneath literal brace 
     assert.deepEqual(found.sort(), ['alpha.txt', 'nested/beta.txt']);
     const matcher = readdirRequire('minimatch');
     for (const literal of ['a[b].txt', '{alpha,beta}.txt', 'a?b.txt']) {
-      const pattern = matcher.escape(literal);
-      assert.equal(matcher.minimatch(literal, pattern), true);
+      const pattern = matcher.escape(literal, { magicalBraces: true });
+      assert.equal(matcher.minimatch(literal, pattern), true, literal + ' -> ' + pattern);
       assert.equal(matcher.minimatch('unrelated.txt', pattern), false);
     }
   } finally {
@@ -125,5 +125,5 @@ test('WebdriverIO config glob handles absolute exclusions beneath literal brace 
 test('WebdriverIO public API imports without opening a device connection', async () => {
   const webdriverio = await import('webdriverio');
   assert.equal(typeof webdriverio.remote, 'function');
-  assert.equal(typeof webdriverio.multiremote, 'function');
+  assert.equal(typeof webdriverio.multiRemote, 'function');
 });
