@@ -12,7 +12,8 @@ Use GitHub private vulnerability reporting when enabled. Do not open a public is
 
 - GitHub Actions are referenced by immutable commit SHA.
 - CI installs from the committed lock graph with lifecycle scripts disabled for deterministic framework qualification.
-- npm Audit and Trivy gate HIGH/CRITICAL findings.
+- npm Audit rejects every advisory severity and malformed, incomplete, or contradictory evidence, including development dependencies.
+- Trivy independently gates HIGH/CRITICAL findings with attributed package evidence.
 - CodeQL analyzes JavaScript/TypeScript paths.
 - Dependency Review runs on pull requests when the GitHub Dependency graph is available.
 - Failure evidence sanitizes secret-like capability keys before persistence.

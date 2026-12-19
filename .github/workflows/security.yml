@@ -32,6 +32,7 @@ jobs:
         run: |
           node scripts/validate-workflow-pins.mjs
           node --check scripts/validate-security-evidence.mjs
+          node --test scripts/validate-security-evidence.test.mjs
           python3 -m py_compile .github/scripts/validate_codeql_sarif.py .github/scripts/validate_codeql_sarif_selfcheck.py .github/scripts/validate_security_stack.py
           python3 .github/scripts/validate_codeql_sarif_selfcheck.py
           python3 .github/scripts/validate_security_stack.py
@@ -89,14 +90,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm install --global --ignore-scripts "npm@${NPM_VERSION}"
+      - name: Install and verify exact npm runtime
+        run: |
+          npm install --global --ignore-scripts "npm@${NPM_VERSION}"
+          test "$(npm --version)" = "$NPM_VERSION"
       - name: Audit committed graph
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p reports/security/npm
           set +e
-          npm audit --audit-level=high --json > reports/security/npm/audit.json
+          npm audit --audit-level=low --json > reports/security/npm/audit.json
           status=$?
           set -e
           node scripts/validate-security-evidence.mjs npm-audit reports/security/npm/audit.json
