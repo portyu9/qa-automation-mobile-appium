@@ -761,7 +761,10 @@ test('scheduled reconciliation isolates per-PR failures and reports all outcomes
 test('privileged workflow never checks out the dependency PR head', () => {
   const workflow = readFileSync('.github/workflows/dependency-governance.yml', 'utf8');
   assert.match(workflow, /push:/);
-  assert.match(workflow, /pull_request_target:/);
+  assert.doesNotMatch(workflow, /^\s*pull_request_target:/m);
+  assert.match(workflow, /^  pull_request:\s*$/m);
+  assert.match(workflow, /^  push:\s*$/m);
+  assert.match(workflow, /^  workflow_dispatch:\s*$/m);
   assert.match(workflow, /workflow_run:/);
   assert.match(workflow, /schedule:/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);

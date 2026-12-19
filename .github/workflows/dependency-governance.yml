@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - '.github/dependabot.yml'
+      - '.github/workflows/dependency-governance-signal.yml'
+      - '.github/scripts/dependency-governance-signal.selfcheck.mjs'
       - '.github/dependency-governance.json'
       - '.github/dependency-recovery.json'
       - '.github/scripts/dependency-governance.mjs'
@@ -22,10 +24,8 @@ on:
       - '.github/workflows/security.yml'
       - '.github/workflows/docs.yml'
       - '.github/workflows/dependency-governance.yml'
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
   workflow_run:
-    workflows: [ci, security, docs]
+    workflows: [ci, security, docs, dependency-governance-signal]
     types: [completed]
   schedule:
     - cron: '17 * * * *'
@@ -98,6 +98,8 @@ jobs:
             .github/scripts/validate_security_stack.py
           python3 .github/scripts/validate_codeql_sarif_selfcheck.py
           python3 .github/scripts/validate_security_stack.py
+      - name: Verify unprivileged PR signal and trusted worker boundary
+        run: node --test .github/scripts/dependency-governance-signal.selfcheck.mjs
 
   govern:
     name: govern-dependabot
