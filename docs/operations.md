@@ -100,7 +100,7 @@ Success summaries retain non-secret platform/device/context/capability evidence 
 
 - `ci.yml` — repository quality, strict TypeScript, deterministic framework tests, TAP evidence validation, Node compatibility, stable `CI / ci-gate`.
 - `docs.yml` — documentation/runtime/repository-map contracts.
-- `security.yml` — immutable Action policy, CodeQL, HIGH/CRITICAL npm Audit, Trivy with development dependencies, conditional Dependency Review, stable `Security / security-gate`.
+- `security.yml` — immutable Action policy, CodeQL, all-severity npm Audit, Trivy with development dependencies, conditional Dependency Review, stable `Security / security-gate`.
 - `device-smoke.yml` — manually supplied hardware/provider execution boundary.
 
 When GitHub Dependency graph is unavailable, npm Audit and Trivy remain active repository-wide controls; they are not represented as equivalent to dependency-diff review.
@@ -124,7 +124,11 @@ Treat device coverage as a **risk matrix**, not a count of sessions.
 
 Dependabot checks npm and GitHub Actions weekly. The repository pins WebdriverIO, Appium, TypeScript, and the Node/npm qualification envelope through machine-readable project configuration.
 
-The lock currently overrides transitive dependency lines where required to satisfy the repository's HIGH/CRITICAL security gate. Such overrides remain temporary governed compatibility decisions and should be removed when upstream dependency ranges include equivalent fixes.
+The lock overrides transitive dependency lines where required to eliminate known npm advisories at every severity. These overrides are governed compatibility decisions, not advisory suppressions. Remove an override only after upstream ranges supply equivalent fixes and both supported Node lanes qualify the resulting graph.
+
+`npm run test:dependencies` executes installed-consumer tests for the CSS parser through CommonJS selector libraries, actual selector matching, archive globbing, absolute glob exclusions beneath literal-brace paths, and WebdriverIO importability without a device connection. The same command tests audit evidence rejection for every severity and malformed report shape. It is part of `npm test`, so both primary Node 24 and compatibility Node 22 must pass it.
+
+The CSS parser override crosses an ESM boundary and the matcher override crosses a major version; a clean audit alone does not establish compatibility. The committed lock is installed without lifecycle scripts, direct WebdriverIO/Appium versions remain unchanged, and the real consumers must execute successfully. Dependency Review access remains separately observable and is not replaced by these repository-wide checks.
 
 Device-environment drivers, application binaries, provider accounts, signing credentials, and device images intentionally remain outside the repository dependency graph.
 
