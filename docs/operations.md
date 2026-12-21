@@ -122,7 +122,7 @@ Treat device coverage as a **risk matrix**, not a count of sessions.
 
 ## Dependency maintenance
 
-Dependabot checks npm and GitHub Actions weekly. The repository pins WebdriverIO, Appium, TypeScript, and the Node/npm qualification envelope through machine-readable project configuration.
+Dependabot retains daily npm discovery. GitHub Actions discovery runs every calendar day at 09:00 America/New_York, with three-day stabilization for ordinary Actions and a narrow cooldown exemption only for `github/codeql-action/*`. The repository pins WebdriverIO, Appium, TypeScript, and the Node/npm qualification envelope through machine-readable project configuration.
 
 The lock overrides transitive dependency lines where required to eliminate known npm advisories at every severity. These overrides are governed compatibility decisions, not advisory suppressions. Remove an override only after upstream ranges supply equivalent fixes and both supported Node lanes qualify the resulting graph.
 
@@ -151,3 +151,13 @@ Device-environment drivers, application binaries, provider accounts, signing cre
 ## Extension boundaries
 
 Add device/platform dimensions only when product risk requires them. New helpers should own durable capability, lifecycle, synchronization, safety, or evidence policy rather than merely rename WebdriverIO/Appium commands.
+
+## Scanner currency and serialized controller queues
+
+CodeQL initialization and analysis share one reviewed immutable revision and its patched default CLI. The protected scanner-policy guard executes in required security preparation and read-only governance tests. It rejects disabled or redirected discovery, hidden or duplicate policy mappings, broad cooldown exemptions, weekday-only schedules, and mutable, mismatched or below-floor scanner references.
+
+All privileged dependency-governance wakes now share one noncanceling `reconcile` mutex. Read-only PR policy tests retain their isolated per-head groups. The prior webhook-subject and run-specific lock routing must not allow simultaneous privileged reconcilers. Both dependency governance and CodeQL Autofix retain up to 100 pending runs using `queue: max`; schedules and exact-live-subject revalidation remain necessary when the bounded queue fills or main advances.
+
+A protected positive/adversarial queue selfcheck enforces the exact mutex identities, noncancellation, retained queue and actual test invocation. Both controller files are protected and watched. The checker rejects split per-head or per-run privileged locks, duplicate policies, missing queue retention and shell escapes in folded Node test commands. Existing signed-source, owner approval, current-main checks, six-event zero-permission notifications and dynamic open-alert discovery remain unchanged.
+
+This policy does not alter the Appium runtime, dependency lock, transitive consumer fixes, audit evidence, real-device opt-in boundaries or canonical Autofix controller. Native Dependency Review service access remains a separately unresolved prerequisite; successful independent scans do not restore it.
