@@ -16,6 +16,8 @@ on:
       - '.github/scripts/validate_codeql_sarif.py'
       - '.github/scripts/validate_codeql_sarif_selfcheck.py'
       - '.github/scripts/validate_security_stack.py'
+      - '.github/scripts/validate_scanner_updates.py'
+      - '.github/scripts/controller-queue.selfcheck.mjs'
       - '.github/scripts/dependency-recovery-policy.mjs'
       - '.github/scripts/dependency-recovery-policy.selfcheck.mjs'
       - '.github/scripts/dependency-stale-fallback.mjs'
@@ -24,6 +26,7 @@ on:
       - '.github/workflows/security.yml'
       - '.github/workflows/docs.yml'
       - '.github/workflows/dependency-governance.yml'
+      - '.github/workflows/codeql-autofix.yml'
   workflow_run:
     workflows: [ci, security, docs, dependency-governance-signal]
     types: [completed]
@@ -45,8 +48,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-governance-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch || github.ref_name || github.run_id }}-${{ github.event_name == 'pull_request' && 'self-test' || 'reconcile' }}
+  group: dependency-governance-${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || 'reconcile' }}
   cancel-in-progress: false
+  queue: max
 
 env:
   RECOVERY_CONFIG: .github/dependency-recovery.json
@@ -90,14 +94,17 @@ jobs:
           .github/scripts/dependency-governance.selfcheck.mjs
           .github/scripts/dependency-recovery-policy.selfcheck.mjs
           .github/scripts/dependency-stale-fallback.selfcheck.mjs
+          .github/scripts/controller-queue.selfcheck.mjs
       - name: Validate zero-alert security policy helpers
         run: |
           python3 -m py_compile \
             .github/scripts/validate_codeql_sarif.py \
             .github/scripts/validate_codeql_sarif_selfcheck.py \
-            .github/scripts/validate_security_stack.py
+            .github/scripts/validate_security_stack.py \
+            .github/scripts/validate_scanner_updates.py
           python3 .github/scripts/validate_codeql_sarif_selfcheck.py
           python3 .github/scripts/validate_security_stack.py
+          python3 .github/scripts/validate_scanner_updates.py
       - name: Verify unprivileged PR signal and trusted worker boundary
         run: node --test .github/scripts/dependency-governance-signal.selfcheck.mjs
 
