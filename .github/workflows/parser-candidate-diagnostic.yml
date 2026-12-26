@@ -27,15 +27,57 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - name: Resolve experimental graph without lifecycle scripts
+      - name: Resolve experimental compatibility bridge without lifecycle scripts
         run: |
           set -euo pipefail
-          mkdir -p evidence
+          mkdir -p evidence vendor/domutils-compat
           npm install --global --ignore-scripts npm@11.19.1
           test "$(npm --version)" = 11.19.1
-          npm pkg set overrides.domutils=4.1.2 overrides.parse5=8.1.1
+          cat > vendor/domutils-compat/package.json <<'JSON'
+          {
+            "name": "@portyu9/domutils-compat",
+            "version": "1.0.0",
+            "private": true,
+            "description": "Legacy predicate re-exports only; all DOM algorithms delegate to the genuine patched domutils-core npm alias.",
+            "license": "MIT",
+            "type": "module",
+            "main": "./index.cjs",
+            "types": "./index.d.ts",
+            "exports": {
+              ".": {
+                "types": "./index.d.ts",
+                "import": "./index.mjs",
+                "require": "./index.cjs"
+              },
+              "./package.json": "./package.json"
+            },
+            "peerDependencies": {
+              "domutils-core": ">=4.1.2 <5",
+              "domhandler": "^5.0.3"
+            },
+            "engines": {"node": ">=22.23.4 <23.0.0 || >=24.22.1 <25.0.0"}
+          }
+          JSON
+          cat > vendor/domutils-compat/index.mjs <<'JS'
+          // domutils 3 re-exported these domhandler predicates; domutils 4 removed them.
+          // Preserve that API without retaining any vulnerable domutils 3 algorithm.
+          export * from 'domutils-core';
+          export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from 'domhandler';
+          JS
+          cat > vendor/domutils-compat/index.cjs <<'JS'
+          'use strict';
+          const core = require('domutils-core');
+          const { isTag, isCDATA, isText, isComment, isDocument, hasChildren } = require('domhandler');
+          module.exports = { ...core, isTag, isCDATA, isText, isComment, isDocument, hasChildren };
+          JS
+          cat > vendor/domutils-compat/index.d.ts <<'TS'
+          export * from 'domutils-core';
+          export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from 'domhandler';
+          TS
+          npm pkg set 'dependencies.domutils-core=npm:domutils@4.1.2' 'overrides.domutils=file:vendor/domutils-compat' overrides.parse5=8.1.1
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           cp package.json package-lock.json evidence/
+          cp -R vendor evidence/
           node --version > evidence/node-version.txt
           npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise consumer compatibility and adversarial parser behavior
@@ -45,12 +87,15 @@ jobs:
           cat > scripts/parser-qualification.test.mjs <<'JS'
           import assert from 'node:assert/strict';
           import {createRequire} from 'node:module';
+          import {readFileSync} from 'node:fs';
           import test from 'node:test';
           const require = createRequire(import.meta.url);
           const wdio = createRequire(require.resolve('webdriverio'));
           const cheerio = wdio('cheerio');
           const from = createRequire(wdio.resolve('cheerio'));
           const domutils = from('domutils');
+          const core = require('domutils-core');
+          const handler = from('domhandler');
           const parser = from('htmlparser2');
           test('actual Cheerio handles low-surrogate pairs without crashing', () => {
             assert.doesNotThrow(() => cheerio.load('<p>\udc00\udc00</p>').html());
@@ -80,22 +125,54 @@ jobs:
             assert.equal($('root').children().first().attr('id'), 'a');
             assert.match($.xml(), /id="b"/);
           });
+          test('bridge delegates every patched algorithm without copying or replacing it', async () => {
+            const esm = await import('../vendor/domutils-compat/index.mjs');
+            for (const [name, value] of Object.entries(core)) {
+              if (name === 'default' || name === '__esModule') continue;
+              assert.equal(domutils[name], value, name);
+              assert.equal(esm[name], value, name);
+            }
+            for (const name of ['isTag', 'isCDATA', 'isText', 'isComment', 'isDocument', 'hasChildren']) {
+              assert.equal(domutils[name], handler[name], name);
+              assert.equal(esm[name], handler[name], name);
+            }
+            assert.equal(JSON.parse(readFileSync(from.resolve('domutils/package.json'), 'utf8')).name, '@portyu9/domutils-compat');
+          });
+          test('patched find and findAll visit deep documents with linear child access', () => {
+            let childReads = 0;
+            let node = new handler.Element('leaf', {}, []);
+            const depth = 12000;
+            for (let i = 0; i < depth; i++) {
+              const children = [node];
+              const parent = new handler.Element('n', {}, []);
+              node.parent = parent;
+              Object.defineProperty(parent, 'children', {get() { childReads++; return children; }});
+              node = parent;
+            }
+            assert.equal(domutils.findAll(() => true, [node]).length, depth + 1);
+            assert.ok(childReads <= depth * 4, String(childReads));
+            childReads = 0;
+            assert.equal(domutils.find(() => true, [node], true, Infinity).length, depth + 1);
+            assert.ok(childReads <= depth * 4, String(childReads));
+          });
           JS
           set +e
           node --test scripts/parser-qualification.test.mjs > evidence/parser-regressions.log 2>&1
           parser_status=$?
           npm run quality > evidence/quality.log 2>&1
           quality_status=$?
+          npm ls --all --json > evidence/dependency-tree.json 2> evidence/dependency-tree.stderr
+          tree_status=$?
           npm audit --audit-level=low --json > evidence/npm-audit.json
           audit_status=$?
           node scripts/validate-security-evidence.mjs npm-audit evidence/npm-audit.json > evidence/audit-validation.log 2>&1
           validation_status=$?
           set -e
-          printf 'parser=%s\nquality=%s\naudit=%s\nvalidation=%s\n' "$parser_status" "$quality_status" "$audit_status" "$validation_status" > evidence/exit-codes.txt
+          printf 'parser=%s\nquality=%s\ntree=%s\naudit=%s\nvalidation=%s\n' "$parser_status" "$quality_status" "$tree_status" "$audit_status" "$validation_status" > evidence/exit-codes.txt
           cp scripts/parser-qualification.test.mjs evidence/
-          tar -czf evidence/parser-sources.tgz node_modules/cheerio node_modules/cheerio-select node_modules/domutils node_modules/domhandler node_modules/parse5 node_modules/parse5-htmlparser2-tree-adapter node_modules/css-select
+          tar -czf evidence/parser-sources.tgz node_modules/cheerio node_modules/cheerio-select node_modules/domutils-core node_modules/domhandler node_modules/parse5 node_modules/parse5-htmlparser2-tree-adapter node_modules/css-select vendor
           echo 'Experimental compatibility evidence only. This workflow must never merge and cannot authorize production changes.' >> "$GITHUB_STEP_SUMMARY"
-          test "$parser_status" = 0 && test "$quality_status" = 0 && test "$audit_status" = 0 && test "$validation_status" = 0
+          test "$parser_status" = 0 && test "$quality_status" = 0 && test "$tree_status" = 0 && test "$audit_status" = 0 && test "$validation_status" = 0
       - name: Preserve exact candidate evidence on success or failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
