@@ -9,7 +9,7 @@
     "npm": "11.19.1"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "npm run dependencies:prepare && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "node scripts/lint.mjs",
     "runtime-policy:check": "node scripts/validate-runtime-policy.mjs",
@@ -21,7 +21,8 @@
     "quality": "npm run lint && npm run typecheck && npm run runtime-policy:check && npm run docs:check && npm run workflow-pins:check && npm run test",
     "appium": "appium",
     "device:smoke": "npm run build && node dist/tests/device/smoke.device.js",
-    "test:dependencies": "node --test scripts/dependency-consumers.test.mjs && node --test scripts/validate-security-evidence.test.mjs"
+    "test:dependencies": "npm run dependencies:prepare && node --test scripts/dependency-consumers.test.mjs scripts/parser-compat.test.mjs && node --test scripts/validate-security-evidence.test.mjs",
+    "dependencies:prepare": "node scripts/prepare-parser-compat.mjs"
   },
   "dependencies": {
     "webdriverio": "10.2.0"
@@ -40,6 +41,8 @@
     "sharp": "0.35.5",
     "css-what": "8.1.0",
     "glob": "14.0.8",
-    "minimatch": "11.0.18"
+    "minimatch": "11.0.18",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   }
 }
