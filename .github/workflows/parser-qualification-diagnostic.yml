@@ -1,0 +1,70 @@
+name: Parser qualification diagnostic (never merge)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'diagnostic/parser-qualification-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Read exact accepted Appium source, not candidate automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: b95c09e9c5450648b53d0a44e9e49e3278282a59
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up the accepted Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6.3.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Collect baseline, registry metadata, and public affected-controller snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b95c09e9c5450648b53d0a44e9e49e3278282a59
+          mkdir -p evidence/registry evidence/source
+          git archive HEAD -o evidence/source/qa-automation-mobile-appium.tar
+          git rev-parse HEAD HEAD^{tree} > evidence/source/qa-automation-mobile-appium.identities
+          npm install --global --ignore-scripts npm@11.19.1
+          test "$(npm --version)" = 11.19.1
+          node --version > evidence/node-version.txt
+          npm --version > evidence/npm-version.txt
+          for package in cheerio cheerio-select domutils domhandler dom-serializer htmlparser2 css-select parse5 parse5-htmlparser2-tree-adapter webdriverio appium; do
+            npm view "$package" dist-tags versions version dependencies engines dist --json > "evidence/registry/${package}.json"
+          done
+          for repository in qa-automation-java-restassured ai-qa-automation portyu9; do
+            directory="$RUNNER_TEMP/snapshot-$repository"
+            git -c credential.helper= clone --quiet --no-checkout --depth 1 --branch main "https://github.com/portyu9/$repository.git" "$directory"
+            git -C "$directory" rev-parse HEAD HEAD^{tree} > "evidence/source/$repository.identities"
+            git -C "$directory" archive HEAD -o "$GITHUB_WORKSPACE/evidence/source/$repository.tar"
+          done
+      - name: Inspect the exact baseline dependency graph without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund > evidence/npm-ci.log 2>&1
+          set +e
+          npm ls --all --json > evidence/dependency-tree.json 2> evidence/dependency-tree.stderr
+          tree_status=$?
+          npm audit --audit-level=low --json > evidence/npm-audit.json 2> evidence/npm-audit.stderr
+          audit_status=$?
+          npm run test:dependencies > evidence/consumer-tests.log 2>&1
+          consumers_status=$?
+          set -e
+          printf 'tree=%s\naudit=%s\nconsumers=%s\n' "$tree_status" "$audit_status" "$consumers_status" > evidence/diagnostic-exit-codes.txt
+          echo 'This job collects evidence only; a successful upload is not a passing security or merge gate.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve diagnostic evidence even when baseline is vulnerable
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
+        with:
+          name: parser-qualification-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
