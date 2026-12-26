@@ -1,0 +1,106 @@
+name: Parser candidate diagnostic (never merge)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'diagnostic/parser-qualification-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24.22.2']
+    steps:
+      - name: Checkout accepted baseline only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: b95c09e9c5450648b53d0a44e9e49e3278282a59
+          persist-credentials: false
+      - name: Set up consumer runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Resolve experimental graph without lifecycle scripts
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          npm install --global --ignore-scripts npm@11.19.1
+          test "$(npm --version)" = 11.19.1
+          npm pkg set overrides.domutils=4.1.2 overrides.parse5=8.1.1
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp package.json package-lock.json evidence/
+          node --version > evidence/node-version.txt
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise consumer compatibility and adversarial parser behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > scripts/parser-qualification.test.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {createRequire} from 'node:module';
+          import test from 'node:test';
+          const require = createRequire(import.meta.url);
+          const wdio = createRequire(require.resolve('webdriverio'));
+          const cheerio = wdio('cheerio');
+          const from = createRequire(wdio.resolve('cheerio'));
+          const domutils = from('domutils');
+          const parser = from('htmlparser2');
+          test('actual Cheerio handles low-surrogate pairs without crashing', () => {
+            assert.doesNotThrow(() => cheerio.load('<p>\udc00\udc00</p>').html());
+          });
+          test('actual Cheerio preserves traversal, cloning, manipulation and serialization', () => {
+            const $ = cheerio.load('<main><div class="a"><p>alpha</p><p>beta</p></div></main>');
+            assert.equal($('main').find('div.a > p:first-child').text(), 'alpha');
+            const copy = $('div').clone();
+            copy.find('p').last().text('gamma');
+            $('main').append(copy);
+            assert.equal($('div').length, 2);
+            assert.deepEqual($('p').map((_, n) => $(n).text()).get(), ['alpha', 'beta', 'alpha', 'gamma']);
+            $('div').first().remove();
+            assert.equal($('main').children().length, 1);
+            assert.match($.html(), /gamma/);
+            assert.equal(cheerio.load($.html())('p').length, 2);
+          });
+          test('actual HTML parser and domutils bound nested-feed media expansion', () => {
+            const xml = '<rss><channel><item><title>A</title><item><media:content url="x"/></item></item></channel></rss>';
+            const feed = domutils.getFeed(parser.parseDocument(xml, {xmlMode: true}).children);
+            assert.equal(feed.items.length, 1);
+            assert.equal(feed.items.reduce((n, item) => n + item.media.length, 0), 1);
+          });
+          test('actual Cheerio preserves XML mode and positional selectors', () => {
+            const $ = cheerio.load('<root><item id="a"/><item id="b"/></root>', {xmlMode: true});
+            assert.equal($('item:eq(1)').attr('id'), 'b');
+            assert.equal($('root').children().first().attr('id'), 'a');
+            assert.match($.xml(), /id="b"/);
+          });
+          JS
+          set +e
+          node --test scripts/parser-qualification.test.mjs > evidence/parser-regressions.log 2>&1
+          parser_status=$?
+          npm run quality > evidence/quality.log 2>&1
+          quality_status=$?
+          npm audit --audit-level=low --json > evidence/npm-audit.json
+          audit_status=$?
+          node scripts/validate-security-evidence.mjs npm-audit evidence/npm-audit.json > evidence/audit-validation.log 2>&1
+          validation_status=$?
+          set -e
+          printf 'parser=%s\nquality=%s\naudit=%s\nvalidation=%s\n' "$parser_status" "$quality_status" "$audit_status" "$validation_status" > evidence/exit-codes.txt
+          cp scripts/parser-qualification.test.mjs evidence/
+          tar -czf evidence/parser-sources.tgz node_modules/cheerio node_modules/cheerio-select node_modules/domutils node_modules/domhandler node_modules/parse5 node_modules/parse5-htmlparser2-tree-adapter node_modules/css-select
+          echo 'Experimental compatibility evidence only. This workflow must never merge and cannot authorize production changes.' >> "$GITHUB_STEP_SUMMARY"
+          test "$parser_status" = 0 && test "$quality_status" = 0 && test "$audit_status" = 0 && test "$validation_status" = 0
+      - name: Preserve exact candidate evidence on success or failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parser-candidate-${{ matrix.node }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
