@@ -52,6 +52,7 @@
     ".github/dependency-recovery.json",
     ".github/codeql-autofix.json",
     ".github/scripts/dependency-governance.mjs",
+    ".github/scripts/npm-audit-repair.mjs",
     ".github/scripts/dependency-governance.selfcheck.mjs",
     ".github/scripts/dependency-recovery-policy.mjs",
     ".github/scripts/dependency-recovery-policy.selfcheck.mjs",
